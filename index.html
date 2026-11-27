@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fire Extinguisher Trainer XR</title>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<style>
+:root{color-scheme:dark;--red:#d7261e;--yel:#ffc20e;--grn:#1f9d55}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#15171a;color:#eceef0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+#start{position:fixed;inset:0;overflow:auto;background:rgba(17,18,20,.94);padding:clamp(16px,4vw,48px)}
+#start.off{display:none}
+.wrap{max-width:900px;margin:auto}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0 0 8px}
+h2{font-size:22px;margin:28px 0 8px}
+.lead{color:#b9bec4;max-width:62ch}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+.bar{height:8px;background:var(--red);width:90px;border-radius:4px}
+.seg{display:flex;gap:4px;background:#24282d;padding:4px;border-radius:12px}
+.seg button{min-height:40px;padding:0 14px;background:transparent;color:#c9ced3}
+.seg button[aria-pressed=true]{background:var(--yel);color:#15171a}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}
+button{font:600 16px system-ui,sans-serif;min-height:48px;padding:0 18px;border-radius:10px;border:2px solid transparent;cursor:pointer}
+button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.pri{background:var(--yel);color:#15171a}.sec{background:#2a2e33;color:#eceef0}
+button:disabled{opacity:.45;cursor:not-allowed}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #2c3035;vertical-align:top}
+th{color:#9aa0a6;font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:14px;color:#9aa0a6}
+#support{font-size:14px;color:#ffcf5a;min-height:1.5em}
+#menuBtn{position:fixed;top:12px;left:12px;z-index:2;display:none}
+#tip{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.65);padding:8px 14px;border-radius:8px;font-size:14px;display:none;text-align:center;max-width:94vw}
+.who{font:16px system-ui;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid #3a3f45;background:#1d2024;color:#eceef0}
+.vol{display:flex;align-items:center;gap:10px;font-size:15px;color:#c9ced3;flex-wrap:wrap}
+.vol input[type=range]{width:160px}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<button id="menuBtn" class="sec" data-k="menu">Menú</button>
+<div id="tip" data-k="tip"></div>
+
+<div id="start">
+  <div class="wrap">
+    <div class="top">
+      <div class="bar"></div>
+      <div class="seg" role="group" aria-label="Language / Idioma">
+        <button data-lang="es" aria-pressed="true">Español</button>
+        <button data-lang="en" aria-pressed="false">English</button>
+      </div>
+    </div>
+    <h1 data-k="title"></h1>
+    <p class="lead" data-k="lead"></p>
+    <div class="btns">
+      <button class="pri" id="bAR" disabled data-k="bAR"></button>
+      <button class="sec" id="bVR" disabled data-k="bVR"></button>
+      <button class="sec" id="bPrev" data-k="bPrev"></button>
+    </div>
+    <div class="vol"><label><input type="checkbox" id="snd" checked> <span data-k="sound"></span></label><input type="range" id="vol" min="0" max="1" step="0.05" value="0.8" aria-label="Volume"></div>
+    <div id="support"></div>
+
+    <h2 data-k="ctrlH"></h2>
+    <table id="ctrlT"></table>
+    <p class="note" data-k="note"></p>
+
+    <h2 data-k="resH"></h2>
+    <div class="btns" style="margin:8px 0 12px"><input class="who" id="who"><button class="sec" id="copy" data-k="copy"></button><button class="sec" id="clear" data-k="clear"></button></div>
+    <table><thead><tr><th data-k="thP"></th><th data-k="thS"></th><th data-k="thD"></th><th data-k="thR"></th><th data-k="thPts"></th></tr></thead><tbody id="logB"></tbody></table>
+    <p class="note" id="logEmpty" data-k="empty"></p>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+
+// ================= language =================
+const S = {
+ es:{title:'Entrenador de extintores XR',lead:'Ponte el Meta Quest, elige el extintor correcto para cada fuego y apágalo con la técnica PASS. El control del Quest es tu extintor.',
+  bAR:'Realidad mixta (passthrough)',bVR:'Realidad virtual',bPrev:'Vista previa en esta pantalla',sound:'Sonido',menu:'Menú',
+  tip:'Vista previa: mueve el mouse para apuntar · mantén clic para apretar · P pasador · W/S caminar · B recolocar fuego',
+  checking:'Revisando soporte de WebXR…',supAR:'Listo: realidad mixta disponible.',supVR:'Realidad virtual disponible (realidad mixta no soportada aquí).',supNone:'WebXR no está disponible aquí. En el Quest, la página debe abrirse con https.',noXR:'Este navegador no tiene WebXR. Abre esta página en el navegador del Meta Quest (con https) para entrar en VR. Aquí puedes usar la vista previa.',startFail:'No se pudo iniciar: ',
+  ctrlH:'Controles del Quest',ctrl:[['Acción PASS','Control'],['<b>Pull</b>: jalar el pasador','Botón <b>A</b> (derecho) o <b>X</b> (izquierdo)'],['<b>Aim</b>: apuntar a la base','Apunta con el control derecho. El chorro llega exactamente al círculo amarillo.'],['<b>Squeeze</b>: apretar la palanca','<b>Gatillo</b>. Apretar a medias da medio flujo.'],['<b>Sweep</b>: barrer','Mueve el control de lado a lado sobre la base del fuego'],['Distancia','Camina de verdad. Si el círculo se pone gris, estás fuera de alcance.'],['Menús','Apunta al botón y aprieta el gatillo'],['Recolocar el fuego','Botón <b>B</b> o <b>Y</b>: lo pone 3.5 m frente a ti']],
+  note:'Necesitas un espacio libre de unos 3 × 4 m y el límite del Guardian activado. Herramienta de entrenamiento: no sustituye la práctica con fuego real que exija tu empresa o la normativa.',
+  resH:'Resultados de la sesión',who:'Nombre del participante',copy:'Copiar resultados',copied:'Copiado',copyFail:'No se pudo copiar',clear:'Borrar',thP:'Participante',thS:'Escenario',thD:'Decisión',thR:'Resultado',thPts:'Puntos',empty:'Aún no hay intentos.',
+  scen:(i,n)=>`Escenario ${i} de ${n}`,what:'¿Qué haces? Elige un extintor o evacua.',cls:'Clase',evac:'Evacuar',evacSub:'Alarma, 911, cerrar puerta',place:'Recolocar fuego',placeSub:'3.5 m frente a ti',langBtn:'English',langSub:'Change language',
+  agent:'Agente',distance:'Distancia',close:'muy cerca',far:'muy lejos',good:'bien',range:(a,b)=>`Rango efectivo ${a}–${b} m`,heat:'Calor',
+  pullXR:'Jala el pasador: botón A o X',pullKey:'Jala el pasador: tecla P',pinOut:'Pasador fuera. Camina a una distancia segura y apunta a la base.',pinIn:'No pasa nada: ¡el pasador sigue puesto!',low:'Apunta más abajo: a la base, no a las llamas',farMsg:'Muy lejos: el chorro no llega',hot:'Demasiado calor: ¡retrocede!',out:'Está apagado. Sigue vigilando y retrocede hacia la salida.',relit:'¡Se reavivó!',keeps:'El fuego sigue regresando…',wrong:'¡Agente equivocado!',overwhelm:'¡El fuego te supera!',
+  evacOkH:'Decisión correcta',evacOk:'Activa la alarma, llama al 911, cierra la puerta detrás de ti para frenar el fuego y ve al punto de reunión. Combatir este fuego te habría atrapado.',
+  evacSafeH:'Seguro, pero se podía combatir',evacSafe:'Salir nunca es un error. Este fuego era pequeño, estaba contenido y había un extintor adecuado, así que una persona capacitada podía apagarlo con seguridad.',
+  burnedH:'Quemado',burned:'Te acercaste demasiado. El calor radiante y los rebrotes lastiman antes de tocar las llamas. Empieza a unos 2.5–3 m y acércate solo cuando el fuego se reduzca.',
+  trappedH:'Atrapado',dangerH:'Reacción peligrosa',dangerGen:'Ese agente empeora este fuego.',
+  emptyH:'Sin agente',empty2:'El extintor está vacío y el fuego sigue. Retírate, sal, cierra la puerta y llama al 911. La próxima vez: apunta a la base, barre y mantente en el rango para no desperdiciar agente.',
+  passH:'Fuego apagado',pass:'Buena técnica. En la vida real sigue vigilando, retrocede hacia la salida y reporta el incendio aunque esté apagado.',
+  sloppyH:'Apagado, con fallas',sloppy:'Lo apagaste, pero la técnica quedó debajo de 70. Revisa el desglose: apuntar bajo, mantener el rango y barrer completo ahorra agente.',
+  rows:['Extintor correcto','Pasador antes de apretar','Distancia segura','Apuntar a la base','Barrido lado a lado','Agente sobrante'],tagPass:'Aprobado',tagSafe:'Revisar',tagFail:'Reprobado',next:'Siguiente escenario',again:'Repetir',choiceEvac:'Evacuar'},
+ en:{title:'Fire extinguisher trainer XR',lead:'Put on the Meta Quest, pick the right extinguisher for each fire and put it out with the PASS technique. The Quest controller is your extinguisher.',
+  bAR:'Mixed reality (passthrough)',bVR:'Virtual reality',bPrev:'Preview on this screen',sound:'Sound',menu:'Menu',
+  tip:'Preview: move the mouse to aim · hold click to squeeze · P pin · W/S walk · B move fire',
+  checking:'Checking WebXR support…',supAR:'Ready: mixed reality available.',supVR:'Virtual reality available (mixed reality not supported here).',supNone:'WebXR is not available here. On the Quest, the page must be opened over https.',noXR:'This browser has no WebXR. Open this page in the Meta Quest browser (over https) to enter VR. You can use the preview here.',startFail:'Could not start: ',
+  ctrlH:'Quest controls',ctrl:[['PASS action','Control'],['<b>Pull</b> the pin','<b>A</b> button (right) or <b>X</b> (left)'],['<b>Aim</b> at the base','Point with the right controller. The stream lands exactly on the yellow circle.'],['<b>Squeeze</b> the lever','<b>Trigger</b>. A half squeeze gives half flow.'],['<b>Sweep</b>','Move the controller side to side across the base of the fire'],['Distance','Walk for real. If the circle turns gray you are out of range.'],['Menus','Point at a button and pull the trigger'],['Move the fire','<b>B</b> or <b>Y</b> button: places it 3.5 m in front of you']],
+  note:'You need a clear area of about 3 × 4 m with the Guardian boundary on. Training aid only: it does not replace the live-fire practice your employer or local regulations require.',
+  resH:'Session results',who:'Trainee name',copy:'Copy results',copied:'Copied',copyFail:'Copy blocked',clear:'Clear',thP:'Trainee',thS:'Scenario',thD:'Choice',thR:'Result',thPts:'Score',empty:'No attempts yet.',
+  scen:(i,n)=>`Scenario ${i} of ${n}`,what:'What do you do? Pick an extinguisher or evacuate.',cls:'Class',evac:'Evacuate',evacSub:'Alarm, 911, close door',place:'Move fire',placeSub:'3.5 m in front of you',langBtn:'Español',langSub:'Cambiar idioma',
+  agent:'Agent',distance:'Distance',close:'too close',far:'too far',good:'good',range:(a,b)=>`Effective range ${a}–${b} m`,heat:'Heat',
+  pullXR:'Pull the pin: A or X button',pullKey:'Pull the pin: P key',pinOut:'Pin pulled. Walk to a safe distance and aim at the base.',pinIn:'Nothing happens: the pin is still in!',low:'Aim lower: hit the base, not the flames',farMsg:'Too far: the stream falls short',hot:'Too hot: step back!',out:"It's out. Keep watching it and back toward the exit.",relit:'It re-ignited!',keeps:'The fire keeps coming back…',wrong:'Wrong agent!',overwhelm:'The fire overwhelms you!',
+  evacOkH:'Correct call',evacOk:'Pull the alarm, call 911, close the door behind you to slow the fire, and go to the muster point. Fighting this one would have trapped you.',
+  evacSafeH:'Safe, but fightable',evacSafe:'Getting out is never wrong. This fire was small, contained and had a suitable extinguisher nearby, so a trained person could have put it out safely.',
+  burnedH:'Burned',burned:'You got too close. Radiant heat and flare-ups injure people before they touch the flames. Start about 2.5–3 m back and move in only as the fire shrinks.',
+  trappedH:'Trapped',dangerH:'Dangerous reaction',dangerGen:'That agent makes this fire worse.',
+  emptyH:'Out of agent',empty2:'The extinguisher is empty and the fire is still burning. Back away, leave, close the door and call 911. Next time: aim at the base, sweep, and stay in range so no agent is wasted.',
+  passH:'Fire out',pass:"Good technique. In real life, keep watching, back out toward the exit, and report the fire even when it's out.",
+  sloppyH:'Out, but sloppy',sloppy:'You got it out, but the technique score is below 70. Check the breakdown: low aim, steady range and full sweeps save agent.',
+  rows:['Right extinguisher','Pin pulled before squeezing','Safe distance','Aimed at the base','Swept side to side','Agent left over'],tagPass:'Passed',tagSafe:'Review',tagFail:'Failed',next:'Next scenario',again:'Try again',choiceEvac:'Evacuate'}
+};
+let lang = 'es'; try { lang = localStorage.getItem('xrfet-lang') || (navigator.language || 'es').slice(0, 2); } catch (e) {}
+if (!S[lang]) lang = 'en';
+const T = k => S[lang][k];
+const L = o => (typeof o === 'string' ? o : o[lang]);
+
+// ================= data =================
+const FT = 0.3048;
+const EXT = [
+  {id:'water',name:{es:'Agua (APW)',en:'Water (APW)'},cls:'A',col:[0.45,0.7,1],body:'#b9c0c6',dur:16,range:[6,12],kind:'water'},
+  {id:'foam',name:{es:'Espuma (AFFF)',en:'Foam (AFFF)'},cls:'A · B',col:[0.96,0.96,0.92],body:'#d7261e',dur:14,range:[6,12],kind:'foam'},
+  {id:'co2',name:{es:'Dióxido de carbono',en:'Carbon dioxide'},cls:'B · C',col:[0.88,0.92,0.96],body:'#d7261e',dur:9,range:[3,8],kind:'co2'},
+  {id:'abc',name:{es:'Polvo químico ABC',en:'ABC dry chemical'},cls:'A · B · C',col:[1,0.97,0.86],body:'#d7261e',dur:12,range:[6,10],kind:'powder'},
+  {id:'wet',name:{es:'Químico húmedo (K)',en:'Wet chemical (K)'},cls:'K · A',col:[0.8,0.9,1],body:'#c9ced3',dur:14,range:[6,10],kind:'water'},
+  {id:'d',name:{es:'Polvo Clase D',en:'Class D powder'},cls:'D',col:[0.94,0.92,0.86],body:'#e2b400',dur:14,range:[4,8],kind:'powder'}
+];
+const SC = [
+  {id:'bin',t:{es:'Bote de basura en oficina',en:'Office wastebasket'},d:{es:'Un bote de basura lleno de papel se está quemando junto a un escritorio. El fuego llega a la rodilla, la puerta está detrás de ti y un compañero ya activó la alarma.',en:'A wastebasket full of paper is burning beside a desk. The fire is knee-high, the door is behind you, and a coworker has pulled the alarm.'},fx:{water:'ok',foam:'ok',co2:'weak',abc:'ok',wet:'ok',d:'weak'},base:0.4,w:0.42},
+  {id:'fuel',t:{es:'Derrame de combustible',en:'Fuel spill'},d:{es:'Gasolina derramada de un bidón se encendió en el piso del taller. El charco es pequeño y aún no se extiende. La puerta detrás de ti está abierta.',en:'Gasoline spilled from a jerry can on the shop floor has ignited. The pool is small and not spreading yet. The door behind you is open.'},fx:{water:'danger',foam:'ok',co2:'ok',abc:'ok',wet:'weak',d:'weak'},base:0.03,w:1.0},
+  {id:'panel',t:{es:'Tablero eléctrico',en:'Electrical panel'},d:{es:'Salen llamas y chispas de la parte baja de un tablero eléctrico energizado. No se puede llegar al interruptor con seguridad. La salida está detrás de ti.',en:"Flames and sparks are coming from the bottom of an energized electrical panel. The breaker can't be reached safely. The exit is behind you."},fx:{water:'danger',foam:'danger',co2:'ok',abc:'ok',wet:'danger',d:'weak'},base:0.32,w:0.6},
+  {id:'fryer',t:{es:'Freidora',en:'Deep fryer'},d:{es:'El aceite de una freidora comercial se incendió. La supresión de la campana no se activó. Ya cerraste el gas de la freidora.',en:"The oil in a commercial deep fryer has caught fire. The hood suppression didn't trigger. You've shut the gas off at the fryer."},fx:{water:'danger',foam:'danger',co2:'weak',abc:'weak',wet:'ok',d:'weak'},base:0.9,w:0.44},
+  {id:'metal',t:{es:'Virutas de magnesio',en:'Magnesium shavings'},d:{es:'Un montón de virutas de magnesio bajo un centro de maquinado arde al rojo blanco. El fuego es pequeño y está contenido en el montón.',en:'A pile of magnesium shavings under a machining center is burning white-hot. The fire is small and contained to the pile.'},fx:{water:'danger',foam:'danger',co2:'danger',abc:'weak',wet:'danger',d:'ok'},base:0.06,w:0.5},
+  {id:'big',t:{es:'Cuarto de almacén',en:'Storage room'},d:{es:'Cajas de cartón en un almacén están ardiendo. Las llamas llegan al techo y el humo está bajando hacia el piso.',en:'Cardboard boxes in a storage room are burning. Flames are reaching the ceiling and smoke is banking down toward the floor.'},fx:{water:'danger',foam:'danger',co2:'danger',abc:'danger',wet:'danger',d:'danger'},base:0.3,w:1.6,big:1}
+];
+const WHY = {
+  'fuel-water':{es:'El agua se hunde bajo la gasolina y la salpica, extendiendo el combustible en llamas por el piso.',en:'Water sinks under gasoline and splashes it, spreading the burning fuel across the floor.'},
+  'panel-water':{es:'El agua conduce electricidad. Rociar un tablero energizado hace pasar corriente por el chorro hasta ti.',en:'Water conducts electricity. Spraying an energized panel puts current through the stream to you.'},
+  'panel-foam':{es:'La espuma es a base de agua y conduce electricidad. No está clasificada para equipo eléctrico energizado.',en:'Foam is water-based and conductive. It is not rated for energized electrical equipment.'},
+  'panel-wet':{es:'El químico húmedo es a base de agua y conduce electricidad. No está clasificado para equipo energizado.',en:'Wet chemical is water-based and conductive. It is not rated for energized equipment.'},
+  'fryer-water':{es:'El agua se convierte en vapor bajo el aceite caliente y lanza una bola de aceite en llamas fuera de la freidora.',en:'Water flashes to steam under hot oil and throws a fireball of burning oil out of the fryer.'},
+  'fryer-foam':{es:'La espuma es casi toda agua. En una freidora provoca desbordamiento violento y salpicaduras.',en:'Foam is mostly water. On a deep fryer it causes violent boil-over and splatter.'},
+  'metal-water':{es:'El agua reacciona violentamente con el magnesio en llamas, libera hidrógeno y lanza metal fundido.',en:'Water reacts violently with burning magnesium, releasing hydrogen and spraying molten metal.'},
+  'metal-foam':{es:'La espuma es a base de agua y reacciona violentamente con el magnesio en llamas.',en:'Foam is water-based and reacts violently with burning magnesium.'},
+  'metal-co2':{es:'El magnesio sigue ardiendo en CO₂: le quita el oxígeno.',en:'Burning magnesium keeps burning in CO₂: it strips the oxygen from it.'},
+  'metal-wet':{es:'El químico húmedo es a base de agua y reacciona violentamente con el metal en llamas.',en:'Wet chemical is water-based and reacts violently with burning metal.'},
+  big:{es:'Este fuego ya no es incipiente. Llamas en el techo y humo bajando significan: sal, cierra la puerta y deja que los bomberos lo atiendan. Ningún extintor portátil es la respuesta correcta.',en:'This fire is beyond the incipient stage. Flames at the ceiling and banking smoke mean you get out, close the door and let the fire department handle it. No portable extinguisher is the right answer here.'},
+  weak:{co2:{es:'El CO₂ apaga las llamas pero no enfría ni deja residuo, así que el combustible caliente se vuelve a encender.',en:'CO₂ knocks flames down but leaves no residue or cooling, so hot fuel re-ignites.'},
+        abc:{es:'El polvo químico apaga las llamas pero no enfría el aceite ni forma una capa, así que se reaviva. Usa Clase K.',en:"Dry chemical knocks the flames down but doesn't cool the oil or form a seal, so it re-ignites. Use Class K."},
+        d:{es:'El polvo Clase D es solo para fuegos de metales. Casi no afecta este fuego.',en:'Class D powder is for metal fires only. It barely touches this fire.'},
+        wet:{es:'El químico húmedo está diseñado para aceites de cocina, no para líquidos inflamables como gasolina.',en:'Wet chemical is designed for cooking oils, not for flammable liquids like gasoline.'}}
+};
+
+// ================= start page text =================
+const $ = s => document.querySelector(s);
+let supportKey = 'checking';
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-k]').forEach(el => { el.textContent = T(el.dataset.k); });
+  document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang));
+  $('#ctrlT').innerHTML = T('ctrl').map((r, i) => i ? `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>` : `<tr><th>${r[0]}</th><th>${r[1]}</th></tr>`).join('');
+  $('#who').placeholder = T('who'); $('#who').setAttribute('aria-label', T('who'));
+  $('#support').textContent = T(supportKey);
+  logR();
+}
+function setLang(l) { lang = l; try { localStorage.setItem('xrfet-lang', l); } catch (e) {} applyLang(); if (typeof redrawMenu === 'function') redrawMenu(); }
+document.querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click', () => setLang(b.dataset.lang)));
+
+// ================= audio =================
+const A = {ctx:null, master:null, fireG:null, firePan:null, hissG:null, hissF:null, on:true, vol:0.8, beepT:0};
+function noiseBuf(ctx, sec, kind) {
+  const n = ctx.sampleRate*sec, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < n; i++) {
+    const w = Math.random()*2 - 1;
+    if (kind === 'brown') { last = (last + 0.02*w)/1.02; d[i] = last*3.5; }
+    else if (kind === 'crackle') { last = (last + 0.02*w)/1.02; d[i] = last*2.5 + (Math.random() < 0.0012 ? (Math.random()*2 - 1)*0.9 : 0); }
+    else d[i] = w;
+  }
+  // soften crackle pops into short bursts
+  if (kind === 'crackle') for (let i = n - 1; i > 0; i--) if (Math.abs(d[i]) > 0.6) for (let j = 1; j < 120 && i + j < n; j++) d[i + j] += d[i]*Math.exp(-j/18)*(Math.random() - .5);
+  return b;
+}
+function audioInit() {
+  if (A.ctx) { if (A.ctx.state !== 'running') A.ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  const ctx = new AC(); A.ctx = ctx;
+  A.master = ctx.createGain(); A.master.gain.value = A.on ? A.vol : 0; A.master.connect(ctx.destination);
+  // fire: positional crackle
+  const fs = ctx.createBufferSource(); fs.buffer = noiseBuf(ctx, 4, 'crackle'); fs.loop = true;
+  const fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 1800;
+  A.fireG = ctx.createGain(); A.fireG.gain.value = 0;
+  A.firePan = ctx.createPanner(); A.firePan.panningModel = 'HRTF'; A.firePan.distanceModel = 'inverse'; A.firePan.refDistance = 1.2; A.firePan.rolloffFactor = 1;
+  fs.connect(fl).connect(A.fireG).connect(A.firePan).connect(A.master); fs.start();
+  // roar layer for big fires
+  const rs = ctx.createBufferSource(); rs.buffer = noiseBuf(ctx, 3, 'brown'); rs.loop = true;
+  A.roarG = ctx.createGain(); A.roarG.gain.value = 0; rs.connect(A.roarG).connect(A.firePan); rs.start();
+  // spray hiss, in your hand
+  const hs = ctx.createBufferSource(); hs.buffer = noiseBuf(ctx, 2, 'white'); hs.loop = true;
+  A.hissF = ctx.createBiquadFilter(); A.hissF.type = 'bandpass'; A.hissF.frequency.value = 1800; A.hissF.Q.value = 0.6;
+  A.hissG = ctx.createGain(); A.hissG.gain.value = 0;
+  hs.connect(A.hissF).connect(A.hissG).connect(A.master); hs.start();
+}
+function tone(freq, dur, type = 'sine', vol = 0.25, when = 0, slide = 0) {
+  if (!A.ctx) return; const c = A.ctx, t = c.currentTime + when;
+  const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(A.master); o.start(t); o.stop(t + dur + 0.05);
+}
+function burst(dur, f0, f1, vol = 0.5) {
+  if (!A.ctx) return; const c = A.ctx, t = c.currentTime;
+  const s = c.createBufferSource(); s.buffer = noiseBuf(c, dur, 'white');
+  const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(g).connect(A.master); s.start(t);
+}
+const SFX = {
+  click:() => { tone(1800, 0.05, 'square', 0.12); tone(900, 0.08, 'square', 0.1, 0.04); },
+  pin:() => { tone(2600, 0.04, 'triangle', 0.2); tone(1400, 0.12, 'triangle', 0.18, 0.05); burst(0.12, 6000, 1500, 0.15); },
+  flare:() => { burst(1.4, 300, 4000, 0.8); tone(80, 1.2, 'sawtooth', 0.25, 0, 40); },
+  pass:() => { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.35, 'sine', 0.2, i*0.12)); },
+  fail:() => { tone(220, 0.35, 'sawtooth', 0.18); tone(165, 0.5, 'sawtooth', 0.18, 0.3); },
+  beep:() => { tone(1000, 0.09, 'square', 0.12); },
+  empty:() => { burst(0.6, 2000, 200, 0.3); }
+};
+$('#snd').addEventListener('change', e => { A.on = e.target.checked; if (A.master) A.master.gain.value = A.on ? A.vol : 0; });
+$('#vol').addEventListener('input', e => { A.vol = +e.target.value; if (A.master && A.on) A.master.gain.value = A.vol; });
+const tmpF = new THREE.Vector3(), tmpU = new THREE.Vector3();
+function audioUpdate(head, camObj, firePos, fireY, tot, big, flow, kind, dt) {
+  if (!A.ctx) return; const c = A.ctx, now = c.currentTime, li = c.listener;
+  tmpF.set(0, 0, -1).applyQuaternion(camObj.getWorldQuaternion(new THREE.Quaternion())); tmpU.set(0, 1, 0).applyQuaternion(camObj.getWorldQuaternion(new THREE.Quaternion()));
+  if (li.positionX) { li.positionX.setTargetAtTime(head.x, now, 0.02); li.positionY.setTargetAtTime(head.y, now, 0.02); li.positionZ.setTargetAtTime(head.z, now, 0.02);
+    li.forwardX.setTargetAtTime(tmpF.x, now, 0.02); li.forwardY.setTargetAtTime(tmpF.y, now, 0.02); li.forwardZ.setTargetAtTime(tmpF.z, now, 0.02);
+    li.upX.setTargetAtTime(tmpU.x, now, 0.02); li.upY.setTargetAtTime(tmpU.y, now, 0.02); li.upZ.setTargetAtTime(tmpU.z, now, 0.02); }
+  else { li.setPosition(head.x, head.y, head.z); li.setOrientation(tmpF.x, tmpF.y, tmpF.z, tmpU.x, tmpU.y, tmpU.z); }
+  if (A.firePan.positionX) { A.firePan.positionX.value = firePos.x; A.firePan.positionY.value = fireY; A.firePan.positionZ.value = firePos.z; } else A.firePan.setPosition(firePos.x, fireY, firePos.z);
+  A.fireG.gain.setTargetAtTime(tot*(big ? 1.4 : 0.9), now, 0.15);
+  A.roarG.gain.setTargetAtTime(tot*(big ? 0.9 : 0.25), now, 0.2);
+  const hf = kind === 'water' ? [3200, 0.9, 0.35] : kind === 'co2' ? [700, 0.35, 0.9] : kind === 'foam' ? [2200, 0.7, 0.45] : [1500, 0.5, 0.6];
+  A.hissF.frequency.setTargetAtTime(hf[0], now, 0.05); A.hissF.Q.value = hf[1];
+  A.hissG.gain.setTargetAtTime(flow*hf[2], now, 0.04);
+}
+
+// ================= three setup =================
+const V3 = THREE.Vector3, UP = new V3(0, 1, 0);
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+$('#stage').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const BG = new THREE.Color(0x23272c);
+scene.background = BG;
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.05, 60);
+camera.position.set(0, 1.6, 0);
+addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3a3a, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(1.5, 3, 2); scene.add(sun);
+const fireLight = new THREE.PointLight(0xff8a30, 0, 9, 1.6); scene.add(fireLight);
+const M = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({color:c, roughness:.65}, o));
+
+const room = new THREE.Group(); scene.add(room);
+{
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), M(0x5d5b57)); fl.rotation.x = -Math.PI/2; room.add(fl);
+  const grid = new THREE.GridHelper(14, 14, 0x777570, 0x6a6864); grid.position.y = 0.002; room.add(grid);
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(14, 3.2, 14), M(0x9a968e, {side:THREE.BackSide})); walls.position.y = 1.59; room.add(walls);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.18), new THREE.MeshBasicMaterial({color:0x1c8c46})); sign.position.set(0, 2.4, 6.98); sign.rotation.y = Math.PI; room.add(sign);
+  const door = new THREE.Mesh(new THREE.PlaneGeometry(1, 2.1), M(0x76808a)); door.position.set(0, 1.05, 6.98); door.rotation.y = Math.PI; room.add(door);
+}
+
+const fireG = new THREE.Group(); scene.add(fireG);
+const objG = new THREE.Group(); fireG.add(objG);
+const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.MeshBasicMaterial({color:0, transparent:true, opacity:.35, depthWrite:false}));
+shadow.rotation.x = -Math.PI/2; shadow.position.y = 0.004; fireG.add(shadow);
+fireG.position.set(0, 0, -3.5);
+
+function buildObj(sc) {
+  objG.clear();
+  const add = (geo, mat, x, y, z, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.rotation.z = rz; objG.add(m); return m; };
+  shadow.scale.setScalar(sc.w*0.75);
+  if (sc.id === 'bin') {
+    add(new THREE.CylinderGeometry(0.2, 0.16, 0.42, 28, 1, true), M(0x8d959d, {metalness:.3, roughness:.45, side:THREE.DoubleSide}), 0, 0.21, 0);
+    add(new THREE.CircleGeometry(0.19, 28), M(0x2a2622), 0, 0.37, 0).rotation.x = -Math.PI/2;
+    add(new THREE.BoxGeometry(1.2, 0.04, 0.6), M(0x9b8f7c), -0.9, 0.74, -0.4);
+    for (const x of [-1.45, -0.35]) add(new THREE.BoxGeometry(0.04, 0.72, 0.55), M(0x555555), x, 0.36, -0.4);
+  } else if (sc.id === 'fuel') {
+    add(new THREE.CircleGeometry(0.55, 40), M(0x15130f, {roughness:.15}), 0, 0.008, 0).rotation.x = -Math.PI/2;
+    add(new THREE.BoxGeometry(0.2, 0.3, 0.36), M(0xb8231c), 0.62, 0.1, 0.15, 0.4, Math.PI/2);
+  } else if (sc.id === 'panel') {
+    add(new THREE.BoxGeometry(0.7, 1.6, 0.4), M(0x8f979e, {metalness:.3}), 0, 0.8, -0.25);
+    add(new THREE.BoxGeometry(0.6, 1.0, 0.02), M(0x6c737a, {metalness:.3}), 0, 1.0, -0.04);
+    add(new THREE.PlaneGeometry(0.16, 0.14), new THREE.MeshBasicMaterial({color:0xffc20e}), 0, 1.3, -0.025);
+    for (const x of [-0.2, 0.2]) add(new THREE.CylinderGeometry(0.03, 0.03, 1.6, 10), M(0x333333), x, 2.4, -0.3);
+  } else if (sc.id === 'fryer') {
+    add(new THREE.BoxGeometry(0.5, 0.88, 0.6), M(0xc9ced3, {metalness:.3, roughness:.35}), 0, 0.44, -0.1);
+    add(new THREE.PlaneGeometry(0.44, 0.4), M(0x4a3a12, {roughness:.2}), 0, 0.885, -0.1).rotation.x = -Math.PI/2;
+    for (const x of [-0.6, 0.6]) add(new THREE.BoxGeometry(0.66, 0.9, 0.6), M(0xaeb4ba, {metalness:.3, roughness:.4}), x, 0.45, -0.1);
+  } else if (sc.id === 'metal') {
+    for (let i = 0; i < 40; i++) add(new THREE.BoxGeometry(0.05, 0.015, 0.02), M(0x9aa1a7, {metalness:.5, roughness:.3}), Math.sin(i*7.3)*0.24, 0.01 + Math.abs(Math.cos(i*3.1))*0.05, Math.cos(i*5.1)*0.14, i);
+    add(new THREE.BoxGeometry(1.4, 1.6, 0.9), M(0x3d6b8f, {metalness:.3}), 0, 0.8, -0.9);
+  } else {
+    let k = 0;
+    for (let x = -0.7; x <= 0.71; x += 0.47) for (let y = 0; y < 3; y++) add(new THREE.BoxGeometry(0.44, 0.38, 0.44), M([0xa77b4c, 0x8f6a40, 0xb48a58][k++%3]), x, 0.19 + y*0.39, -0.2, (k%5)*0.05);
+  }
+}
+
+// ================= billboard particles =================
+function particles(max, blending) {
+  const base = new THREE.PlaneGeometry(1, 1);
+  const g = new THREE.InstancedBufferGeometry();
+  g.index = base.index; g.setAttribute('position', base.getAttribute('position')); g.setAttribute('uv', base.getAttribute('uv'));
+  const pos = new Float32Array(max*3), size = new Float32Array(max), col = new Float32Array(max*4);
+  const aP = new THREE.InstancedBufferAttribute(pos, 3), aS = new THREE.InstancedBufferAttribute(size, 1), aC = new THREE.InstancedBufferAttribute(col, 4);
+  for (const a of [aP, aS, aC]) a.setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute('iPos', aP); g.setAttribute('iSize', aS); g.setAttribute('iCol', aC); g.instanceCount = 0;
+  const mat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, blending,
+    vertexShader:`attribute vec3 iPos;attribute float iSize;attribute vec4 iCol;varying vec2 vUv;varying vec4 vCol;
+      void main(){vUv=uv;vCol=iCol;vec4 mv=modelViewMatrix*vec4(iPos,1.0);mv.xy+=position.xy*iSize;gl_Position=projectionMatrix*mv;}`,
+    fragmentShader:`varying vec2 vUv;varying vec4 vCol;
+      void main(){float d=length(vUv-0.5)*2.0;float a=smoothstep(1.0,0.0,d);a*=a;if(vCol.a*a<0.004)discard;gl_FragColor=vec4(vCol.rgb,vCol.a*a);}`});
+  const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; scene.add(mesh);
+  return {list:[], max, flush(fn) {
+    let n = 0;
+    for (const p of this.list) { if (n >= max) break; const r = fn(p); pos[n*3] = p.x; pos[n*3 + 1] = p.y; pos[n*3 + 2] = p.z; size[n] = r[0]; col.set(r[1], n*4); n++; }
+    g.instanceCount = n; aP.needsUpdate = aS.needsUpdate = aC.needsUpdate = true;
+  }};
+}
+const FIRE = particles(1800, THREE.AdditiveBlending);
+const SPRAY = particles(1000, THREE.NormalBlending);
+const SMOKE = particles(400, THREE.NormalBlending);
+
+// ================= canvas panels =================
+const ray = new THREE.Raycaster();
+class Panel {
+  constructor(wpx, hpx, wm) {
+    this.c = document.createElement('canvas'); this.c.width = wpx; this.c.height = hpx; this.x = this.c.getContext('2d');
+    this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(wm, wm*hpx/wpx), new THREE.MeshBasicMaterial({map:this.tex, transparent:true}));
+    this.mesh.renderOrder = 10; this.btns = []; this.hover = null; scene.add(this.mesh);
+  }
+  hit(o, d) {
+    if (!this.mesh.visible) return null;
+    ray.set(o, d); const h = ray.intersectObject(this.mesh)[0]; if (!h) return null;
+    const px = h.uv.x*this.c.width, py = (1 - h.uv.y)*this.c.height;
+    return {pt:h.point, b:this.btns.find(b => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) || null};
+  }
+}
+function rr(x, X, Y, w, h, r, fill) { x.beginPath(); x.roundRect(X, Y, w, h, r); x.fillStyle = fill; x.fill(); }
+function wrapText(x, text, X, Y, maxW, lh) {
+  const words = text.split(' '); let line = '';
+  for (const w of words) { const t = line ? line + ' ' + w : w; if (x.measureText(t).width > maxW && line) { x.fillText(line, X, Y); line = w; Y += lh; } else line = t; }
+  if (line) x.fillText(line, X, Y); return Y + lh;
+}
+const menu = new Panel(1024, 840, 1.15);
+const hud = new Panel(820, 470, 1.0);
+hud.mesh.visible = false;
+
+// ================= state =================
+let scIdx = 0, sc = SC[0], st = {};
+let previewOn = false, needPlace = false, frameN = 0;
+let log = []; try { log = JSON.parse(localStorage.getItem('xrfet-log') || '[]'); } catch (e) {}
+const N = 11;
+
+function newState() {
+  st = {phase:'brief', cells:Array.from({length:N}, (_, k) => 0.55 + 0.45*Math.sin(k/(N - 1)*Math.PI)), pin:false, agent:1, heat:0,
+        sprayT:0, okDist:0, base:0, sweeps:0, dir:0, lastU:null, pinMiss:false, sprayed:false, watch:0, emptyT:0,
+        flare:false, flareT:0, msg:'', msgK:'', msgT:0, spraying:false, flow:0, dist:0, inReach:true};
+}
+function say(k, s = 2.4) { st.msgK = k; st.msgT = s; }
+function start(i) {
+  scIdx = (i + SC.length) % SC.length; sc = SC[scIdx]; newState(); buildObj(sc);
+  FIRE.list.length = 0; SPRAY.list.length = 0; SMOKE.list.length = 0;
+  hud.mesh.visible = false; lastDebrief = null; drawBrief(); menu.mesh.visible = true; placeMenu();
+}
+function choose(id) {
+  if (id === 'evac') {
+    st.choice = 'evac';
+    return finish(sc.big ? {res:'pass', score:100, headK:'evacOkH', whyK:'evacOk'} : {res:'safe', score:60, headK:'evacSafeH', whyK:'evacSafe'});
+  }
+  st.ext = EXT.find(e => e.id === id); st.fx = sc.fx[id]; st.choice = id; st.phase = 'fight';
+  menu.mesh.visible = false; hud.mesh.visible = true;
+  say(renderer.xr.isPresenting ? 'pullXR' : 'pullKey', 4);
+}
+function pull() { if (st.phase !== 'fight' || st.pin) return; st.pin = true; say('pinOut', 3); buzz(0.6, 80); SFX.pin(); }
+
+// ================= head, pointer, controllers =================
+const tmpQ = new THREE.Quaternion();
+const camObj = () => renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+function headPos() { return new V3().setFromMatrixPosition(camObj().matrixWorld); }
+function headFwd() {
+  const f = new V3(0, 0, -1).applyQuaternion(camObj().getWorldQuaternion(tmpQ)); f.y = 0;
+  if (f.lengthSq() < 1e-4) f.set(0, 0, -1); return f.normalize();
+}
+function placeFire() { const h = headPos(), f = headFwd(); fireG.position.set(h.x + f.x*3.5, 0, h.z + f.z*3.5); }
+function placeMenu() {
+  const h = headPos(), f = headFwd();
+  menu.mesh.position.set(h.x + f.x*1.3, Math.max(1.0, h.y - 0.15), h.z + f.z*1.3);
+  menu.mesh.lookAt(h.x, menu.mesh.position.y, h.z);
+}
+
+const factory = new XRControllerModelFactory();
+const ctrls = [0, 1].map(i => {
+  const c = renderer.xr.getController(i); c.userData = {src:null, prev:[]};
+  c.addEventListener('connected', e => { c.userData.src = e.data; });
+  c.addEventListener('disconnected', () => { c.userData.src = null; });
+  c.addEventListener('selectstart', () => onSelect(c));
+  scene.add(c);
+  const grip = renderer.xr.getControllerGrip(i); grip.add(factory.createControllerModel(grip)); scene.add(grip);
+  // virtual nozzle built along the target ray (the same line the stream follows)
+  const noz = new THREE.Group();
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.015, 0.16, 12), M(0x161616)); pipe.rotation.x = -Math.PI/2; pipe.position.z = -0.08; noz.add(pipe);
+  const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.012, 0.04, 12), M(0x2a2a2a)); tip.rotation.x = -Math.PI/2; tip.position.z = -0.18; noz.add(tip);
+  noz.visible = false; c.add(noz); c.userData.noz = noz;
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(), new V3(0, 0, -4)]), new THREE.LineBasicMaterial({color:0xffc20e, transparent:true, opacity:.7}));
+  line.visible = false; c.add(line); c.userData.line = line;
+  return c;
+});
+function nozzleCtrl() {
+  const live = ctrls.filter(c => c.userData.src && c.userData.src.gamepad);
+  return live.find(c => c.userData.src.handedness === 'right') || live[0] || null;
+}
+function ctrlRay(c) { const o = new V3().setFromMatrixPosition(c.matrixWorld); const d = new V3(0, 0, -1).applyQuaternion(c.getWorldQuaternion(tmpQ)); return {o, d}; }
+function buzz(v, ms) { const c = nozzleCtrl(); const h = c && c.userData.src.gamepad.hapticActuators; if (h && h[0]) try { h[0].pulse(v, ms); } catch (e) {} }
+
+const mouse = new THREE.Vector2(), keys = {};
+let mouseDown = false, menuHold = false;
+function mouseRay() { ray.setFromCamera(mouse, camera); return {o:ray.ray.origin.clone(), d:ray.ray.direction.clone()}; }
+renderer.domElement.addEventListener('pointermove', e => { mouse.set(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1); });
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (renderer.xr.isPresenting) return;
+  audioInit();
+  mouse.set(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1);
+  const r = mouseRay(), h = menu.hit(r.o, r.d);
+  if (h && h.b) { click(h.b.id); menuHold = true; return; }
+  mouseDown = true; renderer.domElement.setPointerCapture(e.pointerId);
+});
+addEventListener('pointerup', () => { mouseDown = false; menuHold = false; });
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; keys[e.key.toLowerCase()] = true; if (e.key === 'p' || e.key === 'P') pull(); if (e.key === 'b' || e.key === 'B') placeFire(); });
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+function onSelect(c) {
+  audioInit();
+  const r = ctrlRay(c), h = menu.hit(r.o, r.d);
+  if (h && h.b) { menuHold = true; click(h.b.id); }
+}
+function click(id) {
+  SFX.click();
+  if (id === 'prev') start(scIdx - 1);
+  else if (id === 'next' || id === 'go:next') start(scIdx + 1);
+  else if (id === 'go:again') start(scIdx);
+  else if (id === 'place') { placeFire(); placeMenu(); }
+  else if (id === 'lang') setLang(lang === 'es' ? 'en' : 'es');
+  else if (id === 'evac' || id.startsWith('x:')) choose(id === 'evac' ? 'evac' : id.slice(2));
+}
+
+// ================= panel drawing =================
+function drawBrief() {
+  const x = menu.x, W = menu.c.width, H = menu.c.height; menu.btns = [];
+  x.clearRect(0, 0, W, H); rr(x, 0, 0, W, H, 34, 'rgba(17,19,23,0.93)');
+  const btn = (id, X, Y, w, h, label, sub, sw) => {
+    const hov = menu.hover === id;
+    rr(x, X, Y, w, h, 16, hov ? '#3a3f46' : '#262a30'); if (hov) { x.lineWidth = 4; x.strokeStyle = '#ffc20e'; x.stroke(); }
+    let tx = X + 22;
+    if (sw) { rr(x, X + 18, Y + 16, 20, h - 32, 6, sw); tx = X + 54; }
+    x.fillStyle = '#eceef0'; x.font = '600 29px system-ui,sans-serif'; x.fillText(label, tx, Y + (sub ? 42 : h/2 + 11));
+    if (sub) { x.fillStyle = '#a8aeb4'; x.font = '23px system-ui,sans-serif'; x.fillText(sub, tx, Y + 74); }
+    menu.btns.push({id, x:X, y:Y, w, h});
+  };
+  btn('prev', 36, 30, 84, 64, '◀'); btn('next', W - 120, 30, 84, 64, '▶');
+  x.fillStyle = '#ffc20e'; x.font = '600 26px system-ui,sans-serif'; x.textAlign = 'center'; x.fillText(T('scen')(scIdx + 1, SC.length), W/2, 56);
+  x.fillStyle = '#ffffff'; x.font = '700 44px system-ui,sans-serif'; x.fillText(L(sc.t), W/2, 104); x.textAlign = 'left';
+  x.fillStyle = '#c9ced3'; x.font = '27px system-ui,sans-serif'; let y = wrapText(x, L(sc.d), 40, 156, W - 80, 36);
+  x.fillStyle = '#ffffff'; x.font = '600 30px system-ui,sans-serif'; x.fillText(T('what'), 40, y + 18);
+  const top = y + 44, bw = (W - 40*2 - 20)/2, bh = 96;
+  EXT.forEach((e, i) => btn('x:' + e.id, 40 + (i%2)*(bw + 20), top + Math.floor(i/2)*(bh + 14), bw, bh, L(e.name), T('cls') + ' ' + e.cls, e.body));
+  const y3 = top + 3*(bh + 14), w3 = (W - 80 - 40)/3;
+  btn('evac', 40, y3, w3, bh, T('evac'), T('evacSub'), '#1f9d55');
+  btn('place', 40 + w3 + 20, y3, w3, bh, T('place'), T('placeSub'));
+  btn('lang', 40 + 2*(w3 + 20), y3, w3, bh, T('langBtn'), T('langSub'));
+  menu.tex.needsUpdate = true;
+}
+function drawDebrief(r, rows, score) {
+  const x = menu.x, W = menu.c.width, H = menu.c.height; menu.btns = [];
+  x.clearRect(0, 0, W, H); rr(x, 0, 0, W, H, 34, 'rgba(17,19,23,0.94)');
+  x.fillStyle = '#c9ced3'; x.font = '600 30px system-ui,sans-serif'; x.fillText(L(sc.t), 44, 64);
+  x.fillStyle = r.res === 'pass' ? '#4ade80' : r.res === 'safe' ? '#ffc20e' : '#ff6b5e'; x.font = '700 54px system-ui,sans-serif'; x.fillText(`${T(r.headK)} · ${score}/100`, 44, 134);
+  const why = r.whyObj ? L(r.whyObj) : T(r.whyK);
+  x.fillStyle = '#d6dadf'; x.font = '26px system-ui,sans-serif'; let y = wrapText(x, why, 44, 186, W - 88, 34);
+  y += 10;
+  rows.forEach(([v, m], i) => {
+    x.fillStyle = '#d6dadf'; x.font = '26px system-ui,sans-serif'; x.fillText(T('rows')[i], 44, y + 22);
+    rr(x, 560, y + 8, 260, 14, 7, '#3a3f46'); if (v > 0) rr(x, 560, y + 8, 260*v/m, 14, 7, '#ffc20e');
+    x.textAlign = 'right'; x.fillStyle = '#fff'; x.font = '600 26px system-ui,sans-serif'; x.fillText(`${Math.round(v)}/${m}`, W - 44, y + 24); x.textAlign = 'left';
+    y += 42;
+  });
+  const by = H - 120, bw = (W - 44*2 - 20)/2;
+  [['go:next', T('next'), 0], ['go:again', T('again'), 1]].forEach(([id, label, i]) => {
+    const X = 44 + i*(bw + 20), hov = menu.hover === id;
+    rr(x, X, by, bw, 84, 16, i ? (hov ? '#3a3f46' : '#262a30') : (hov ? '#ffd54a' : '#ffc20e'));
+    x.fillStyle = i ? '#eceef0' : '#15171a'; x.font = '600 32px system-ui,sans-serif'; x.textAlign = 'center'; x.fillText(label, X + bw/2, by + 53); x.textAlign = 'left';
+    menu.btns.push({id, x:X, y:by, w:bw, h:84});
+  });
+  menu.tex.needsUpdate = true;
+}
+let lastDebrief = null;
+function redrawMenu() { if (st.phase === 'done' && lastDebrief) drawDebrief(...lastDebrief); else drawBrief(); if (hud.mesh.visible) drawHud(); }
+
+function drawHud() {
+  const x = hud.x, W = hud.c.width, H = hud.c.height;
+  x.clearRect(0, 0, W, H); rr(x, 0, 0, W, H, 28, 'rgba(17,19,23,0.88)');
+  x.fillStyle = '#fff'; x.font = '700 34px system-ui,sans-serif'; x.fillText(L(sc.t), 30, 54);
+  x.fillStyle = '#a8aeb4'; x.font = '26px system-ui,sans-serif'; x.fillText(st.ext ? L(st.ext.name) : '', 30, 92);
+  const done = [st.pin, st.sprayed, st.sprayT > 1.5, st.phase === 'watch' || st.phase === 'done'];
+  const now = done.indexOf(false);
+  'PASS'.split('').forEach((Lt, i) => {
+    const cx = 52 + i*70, cy = 140;
+    x.beginPath(); x.arc(cx, cy, 24, 0, 7); x.fillStyle = done[i] ? '#1f9d55' : i === now ? '#ffc20e' : '#3a3f46'; x.fill();
+    x.fillStyle = i === now && !done[i] ? '#15171a' : '#fff'; x.font = '700 26px system-ui,sans-serif'; x.textAlign = 'center'; x.fillText(done[i] ? '✓' : Lt, cx, cy + 9); x.textAlign = 'left';
+  });
+  const bar = (y, label, val, frac, col) => {
+    x.fillStyle = '#c9ced3'; x.font = '24px system-ui,sans-serif'; x.fillText(label, 330, y);
+    x.textAlign = 'right'; x.fillStyle = '#fff'; x.font = '600 24px system-ui,sans-serif'; x.fillText(val, W - 30, y); x.textAlign = 'left';
+    rr(x, 330, y + 12, W - 360, 12, 6, '#3a3f46'); if (frac > 0.01) rr(x, 330, y + 12, (W - 360)*Math.min(1, frac), 12, 6, col);
+  };
+  const [mn, mx] = st.ext ? st.ext.range.map(v => v*FT) : [0, 0];
+  const d = st.dist, good = d >= mn && d <= mx;
+  bar(124, T('agent'), Math.round(st.agent*100) + '%', st.agent, '#ffc20e');
+  bar(186, T('distance'), `${d.toFixed(1)} m · ${d < mn ? T('close') : d > mx ? T('far') : T('good')}`, Math.max(0, 1 - d/6), good ? '#1f9d55' : '#ffc20e');
+  x.fillStyle = '#8f959b'; x.font = '22px system-ui,sans-serif'; x.fillText(T('range')(mn.toFixed(1), mx.toFixed(1)), 330, 244);
+  bar(282, T('heat'), Math.round(st.heat) + '%', st.heat/100, '#e8251a');
+  if (st.msgK) { rr(x, 24, 340, W - 48, 106, 18, 'rgba(255,194,14,0.95)'); x.fillStyle = '#15171a'; x.font = '600 30px system-ui,sans-serif'; wrapText(x, T(st.msgK), 44, 382, W - 88, 36); }
+  hud.tex.needsUpdate = true;
+}
+
+// reticle: yellow = in reach, gray = stream will fall short
+const retMat = new THREE.MeshBasicMaterial({color:0xffc20e, side:THREE.DoubleSide, depthTest:false, transparent:true});
+const ret = new THREE.Mesh(new THREE.RingGeometry(0.035, 0.05, 32), retMat);
+ret.renderOrder = 11; ret.visible = false; scene.add(ret);
+
+// ================= simulation =================
+let hudT = 0, buzzT = 0, lastMsgK = '';
+function update(dt) {
+  frameN++;
+  if (renderer.xr.isPresenting && needPlace && frameN > 6) { placeFire(); placeMenu(); needPlace = false; }
+  if (!renderer.xr.isPresenting && previewOn) {
+    const f = headFwd(), sp = 1.6*dt;
+    if (keys['w']) camera.position.addScaledVector(f, sp);
+    if (keys['s']) camera.position.addScaledVector(f, -sp);
+  }
+  if (st.msgT > 0) { st.msgT -= dt; if (st.msgT <= 0) st.msgK = ''; }
+  if (st.msgK !== lastMsgK) { lastMsgK = st.msgK; if (st.msgK === 'hot' || st.msgK === 'pinIn' || st.msgK === 'relit') SFX.beep(); }
+
+  let P = null, trig = 0;
+  const nc = renderer.xr.isPresenting ? nozzleCtrl() : null;
+  if (renderer.xr.isPresenting) {
+    for (const c of ctrls) {
+      const gp = c.userData.src && c.userData.src.gamepad; c.userData.noz.visible = c === nc && (st.phase === 'fight' || st.phase === 'watch');
+      if (!gp) continue;
+      const b4 = !!(gp.buttons[4] && gp.buttons[4].pressed), b5 = !!(gp.buttons[5] && gp.buttons[5].pressed);
+      if (b4 && !c.userData.prev[4]) pull();
+      if (b5 && !c.userData.prev[5]) { placeFire(); if (menu.mesh.visible) placeMenu(); }
+      c.userData.prev[4] = b4; c.userData.prev[5] = b5;
+      const r = ctrlRay(c), h = menu.hit(r.o, r.d);
+      c.userData.line.visible = !!h || (menu.mesh.visible && c === nc);
+      if (h) { const id = h.b ? h.b.id : null; if (id !== menu.hover) { menu.hover = id; redrawMenu(); } }
+    }
+    if (nc) { P = ctrlRay(nc); trig = nc.userData.src.gamepad.buttons[0] ? nc.userData.src.gamepad.buttons[0].value : 0; }
+  } else if (previewOn) {
+    P = mouseRay(); trig = mouseDown ? 1 : 0;
+    const h = menu.hit(P.o, P.d), id = h && h.b ? h.b.id : null;
+    if (id !== menu.hover) { menu.hover = id; redrawMenu(); }
+  }
+  if (menuHold && trig < 0.05 && !mouseDown) menuHold = false;
+
+  const head = headPos(), c = fireG.position;
+  const toU = new V3(head.x - c.x, 0, head.z - c.z); st.dist = toU.length(); toU.normalize();
+  const right = new V3().crossVectors(UP, toU);
+  const w = sc.w, baseY = sc.base, fireH = w*(sc.big ? 1.6 : 1.1)*(st.flare ? 1.8 : 1), cw = w/N;
+  const cellPos = k => c.clone().addScaledVector(right, -w/2 + cw*(k + .5)).setY(baseY);
+  ret.visible = false; st.spraying = false;
+
+  const live = st.phase === 'fight' || st.phase === 'watch';
+  if (live) {
+    const x = st.ext, mn = x.range[0]*FT, mx = x.range[1]*FT;
+    const want = trig > 0.08 && !menuHold;
+    const flow = renderer.xr.isPresenting ? Math.min(1, (trig - 0.08)/0.6) : 1; st.flow = want ? flow : 0;
+    if (want && !st.pin) { if (!st.pinMiss) say('pinIn', 2.4); st.pinMiss = true; }
+    let inBase = false, inFlame = false, u = 0, hitDist = mx + 1, aimPt = null;
+    if (P) {
+      const den = P.d.dot(toU);
+      if (Math.abs(den) > 1e-4) {
+        const t = c.clone().sub(P.o).dot(toU)/den;
+        if (t > 0) {
+          aimPt = P.o.clone().addScaledVector(P.d, t); hitDist = t;
+          u = aimPt.clone().sub(c).dot(right); const h = aimPt.y;
+          inBase = h >= baseY - 0.1 && h <= baseY + Math.max(0.14, fireH*0.25) && Math.abs(u) < w*0.62;
+          inFlame = !inBase && h > baseY && h < baseY + fireH*1.3 && Math.abs(u) < w*0.62;
+        }
+      }
+    }
+    // reach: how far the stream actually travels along the aim line
+    const reachLen = mx + 0.3;
+    st.inReach = hitDist <= reachLen;
+    if (aimPt) { ret.position.copy(aimPt); ret.lookAt(head); ret.visible = true; retMat.color.set(st.inReach ? 0xffc20e : 0x8a8f95); }
+    const spray = want && st.pin && st.agent > 0; st.spraying = spray;
+    if (spray) {
+      st.sprayed = true; st.agent = Math.max(0, st.agent - dt/x.dur*flow); st.sprayT += dt;
+      if (st.agent === 0) SFX.empty();
+      if (st.fx === 'danger' && !st.flare) { st.flare = true; st.flareT = 0; st.cells = st.cells.map(() => 1); say(sc.big ? 'overwhelm' : 'wrong', 2); buzz(1, 400); SFX.flare(); }
+      if (st.dist >= mn && st.dist <= mx) st.okDist += dt;
+      if (inBase && st.inReach) { st.base += dt; if (st.lastU !== null) { const du = u - st.lastU; if (Math.abs(du) > 0.004) { const s = Math.sign(du); if (st.dir && s !== st.dir) st.sweeps++; st.dir = s; } } st.lastU = u; } else st.lastU = null;
+      if (inFlame && Math.random() < dt*0.6) say('low', 1.8);
+      if (!st.inReach && Math.random() < dt*0.5) say('farMsg', 1.8);
+      const eff = flow*(st.fx === 'ok' ? 1 : st.fx === 'weak' ? .4 : 0)*(inBase ? 1 : inFlame ? .12 : 0)*(st.inReach ? 1 : 0), rad = cw*1.7;
+      if (!st.flare) st.cells = st.cells.map((v, k) => { const d = Math.abs((-w/2 + cw*(k + .5)) - u); return d < rad ? Math.max(0, v - 1.25*eff*dt*(1 - d/rad*0.6)) : v; });
+      // stream particles travel straight along the aim line and burst where they land (on the reticle)
+      const kind = x.kind, tip = P.o.clone().addScaledVector(P.d, 0.2);
+      const stop = Math.max(0.3, Math.min(hitDist, reachLen) - 0.2), speed = Math.max(4, stop/0.28);
+      const n = Math.ceil((kind === 'co2' ? 11 : 15)*flow), cone = kind === 'water' ? 0.012 : kind === 'co2' ? 0.06 : 0.03;
+      for (let i = 0; i < n; i++) {
+        const d = P.d.clone().add(new V3(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(cone)).normalize();
+        SPRAY.list.push({x:tip.x, y:tip.y, z:tip.z, ox:tip.x, oy:tip.y, oz:tip.z, d, s:Math.random()*speed*0.03, stop, speed, landed:false, v:null, age:0, cloud:0, kind, short:!st.inReach});
+      }
+      buzzT += dt; if (buzzT > 0.05) { buzzT = 0; buzz(st.flare ? 1 : 0.25 + 0.5*flow, 60); }
+    } else st.lastU = null;
+
+    const cl = st.cells;
+    st.cells = cl.map((v, k) => {
+      if (v < 0.03 && !st.flare) { const nb = Math.max(cl[k - 1] || 0, cl[k + 1] || 0); let nv = nb > .4 ? .14*dt*(spray ? .3 : 1) : 0; if (st.fx === 'weak' && Math.random() < dt*.18) nv += .25; return nv > 0 ? Math.min(1, nv + .02) : 0; }
+      return Math.min(1, v + .05*dt*(st.flare ? 8 : 1));
+    });
+    const tot = st.cells.reduce((a, b) => a + b, 0)/N;
+    if (st.dist < mn - 0.15 || st.dist < 0.9) st.heat += dt*(st.dist < 0.9 ? 45 : 22)*tot*(sc.big ? 2 : 1); else st.heat = Math.max(0, st.heat - dt*18);
+    if (st.heat > 40 && Math.random() < dt) say('hot', 1.6);
+    if (st.heat >= 100) return finish({res:'fail', headK:'burnedH', whyK:'burned'});
+    if (st.flare) { st.flareT += dt; if (st.flareT > 1.6) return finish({res:'fail', headK:sc.big ? 'trappedH' : 'dangerH', whyObj:sc.big ? WHY.big : WHY[sc.id + '-' + x.id], whyK:'dangerGen'}); }
+    if (tot === 0) { if (st.phase === 'fight') { st.phase = 'watch'; st.watch = 0; say('out', 3.2); } st.watch += dt; if (st.watch > 3.2) return finish({res:'pass'}); }
+    else if (st.phase === 'watch') { st.phase = 'fight'; say('relit', 2); }
+    if (st.agent <= 0 && tot > 0) { st.emptyT += dt; if (st.emptyT > 1.2) return finish(st.fx === 'weak' ? {res:'fail', headK:'emptyH', whyObj:WHY.weak[x.id]} : {res:'fail', headK:'emptyH', whyK:'empty2'}); }
+    if (st.fx === 'weak' && st.sprayT > 2 && Math.random() < dt*.3) say('keeps', 1.8);
+  }
+
+  // fire particles
+  const metal = sc.id === 'metal';
+  st.cells.forEach((v, k) => {
+    if (v <= 0) return;
+    const p0 = cellPos(k), n = v*(sc.big ? 5 : 3.2)*(st.flare ? 2 : 1);
+    for (let i = 0; i < n; i++) if (Math.random() < .85) {
+      const lat = (Math.random() - .5)*cw*1.4, dep = (Math.random() - .5)*Math.min(0.25, w*0.3);
+      FIRE.list.push({x:p0.x + right.x*lat + toU.x*dep, y:p0.y, z:p0.z + right.z*lat + toU.z*dep, vy:(0.6 + Math.random()*0.9)*(fireH/0.46)*(0.5 + v*0.6), vx:(Math.random() - .5)*0.1, age:0, life:.45 + Math.random()*.45, s:cw*(2.2 + v*1.6)*(st.flare ? 1.4 : 1)});
+    }
+    if (sc.big && Math.random() < dt*25) SMOKE.list.push({x:p0.x, y:p0.y + fireH*0.8, z:p0.z, vy:0.5 + Math.random()*0.4, age:0, life:3 + Math.random()*2, s:0.5});
+  });
+  FIRE.list = FIRE.list.filter(p => { p.age += dt; p.y += p.vy*dt; p.x += p.vx*dt; return p.age < p.life; }).slice(-FIRE.max);
+  FIRE.flush(p => { const uu = p.age/p.life, a = 1 - uu;
+    const col = metal ? [1, 1, 1] : uu < .35 ? [1, .85 - uu*.4, .5 - uu] : uu < .7 ? [1, .55 - (uu - .35)*.8, .12] : [.6, .15, .04];
+    return [p.s*(0.55 + a*0.6), [col[0], col[1], col[2], (metal ? .55 : .5)*a*(sc.big ? .5 : 1)]]; });
+  // stream: straight flight to the landing point, then a cloud that drifts and settles
+  SPRAY.list = SPRAY.list.filter(p => {
+    p.age += dt;
+    if (!p.landed) {
+      p.s += p.speed*dt;
+      if (p.s >= p.stop) {
+        p.s = p.stop; p.landed = true;
+        const sp = p.kind === 'water' ? 0.6 : p.kind === 'co2' ? 1.4 : 0.9;
+        p.v = new V3((Math.random() - .5)*sp, (Math.random() - .3)*sp*0.6, (Math.random() - .5)*sp).addScaledVector(p.d, 0.4);
+      }
+      p.x = p.ox + p.d.x*p.s; p.y = p.oy + p.d.y*p.s; p.z = p.oz + p.d.z*p.s;
+      return true;
+    }
+    p.cloud += dt;
+    const g = p.short ? 3.5 : (p.kind === 'water' ? 4 : 0.4);
+    p.v.y -= g*dt; p.v.multiplyScalar(1 - 1.6*dt);
+    p.x += p.v.x*dt; p.y = Math.max(0.02, p.y + p.v.y*dt); p.z += p.v.z*dt;
+    return p.cloud < (p.kind === 'co2' ? 0.7 : p.kind === 'water' ? 0.35 : 0.9);
+  }).slice(-SPRAY.max);
+  SPRAY.flush(p => {
+    const col = st.ext ? st.ext.col : [1, 1, 1];
+    if (!p.landed) { const f = p.s/Math.max(0.01, p.stop); const sz = p.kind === 'water' ? 0.03 : 0.025 + f*(p.kind === 'co2' ? 0.12 : 0.07); return [sz, [col[0], col[1], col[2], p.kind === 'water' ? .6 : .38]]; }
+    const life = p.kind === 'co2' ? 0.7 : p.kind === 'water' ? 0.35 : 0.9, uu = p.cloud/life;
+    const big = p.kind === 'co2' ? 0.5 : p.kind === 'water' ? 0.08 : 0.32;
+    return [0.1 + uu*big, [col[0], col[1], col[2], (p.kind === 'water' ? .5 : .42)*(1 - uu)]];
+  });
+  SMOKE.list = SMOKE.list.filter(p => { p.age += dt; p.y = Math.min(3.1, p.y + p.vy*dt); return p.age < p.life; }).slice(-SMOKE.max);
+  SMOKE.flush(p => { const uu = p.age/p.life; return [p.s*(1 + uu*3), [.18, .18, .19, .5*(1 - uu)]]; });
+
+  const tot = st.cells.reduce((a, b) => a + b, 0)/N;
+  fireLight.position.set(c.x, baseY + fireH*0.4, c.z); fireLight.intensity = tot*(sc.big ? 9 : 4)*(0.85 + Math.random()*0.3);
+  audioUpdate(head, camObj(), c, baseY + fireH*0.3, tot, !!sc.big, st.spraying ? st.flow : 0, st.ext ? st.ext.kind : 'powder', dt);
+
+  if (hud.mesh.visible) {
+    hud.mesh.position.copy(c).addScaledVector(toU, Math.min(0.8, st.dist*0.3)).addScaledVector(right, -(w/2 + 0.8)).setY(1.45);
+    hud.mesh.lookAt(head.x, 1.45, head.z);
+    hudT += dt; if (hudT > 0.1) { hudT = 0; drawHud(); }
+  }
+}
+
+function finish(r) {
+  st.phase = 'done'; mouseDown = false;
+  let score = r.score; const rows = [];
+  if (st.ext) {
+    const ch = st.fx === 'ok' ? 30 : st.fx === 'weak' ? 10 : 0, pin = st.pin ? (st.pinMiss ? 5 : 10) : 0, t = Math.max(.01, st.sprayT);
+    const dist = 20*st.okDist/t, base = 20*st.base/t, sw = Math.min(10, st.sweeps*4), ag = r.res === 'pass' ? 10*st.agent : 0;
+    rows.push([ch, 30], [pin, 10], [dist, 20], [base, 20], [sw, 10], [ag, 10]);
+    score = Math.round(ch + pin + dist + base + sw + ag); if (r.res === 'fail') score = Math.min(score, 40);
+    if (r.res === 'pass') { if (score >= 70) { r.headK = 'passH'; r.whyK = 'pass'; } else { r.res = 'safe'; r.headK = 'sloppyH'; r.whyK = 'sloppy'; } }
+  }
+  (r.res === 'pass' ? SFX.pass : r.res === 'fail' ? SFX.fail : SFX.beep)();
+  const tag = r.res === 'pass' ? 'tagPass' : r.res === 'safe' ? 'tagSafe' : 'tagFail';
+  log.unshift({who:$('#who').value.trim() || '—', sc:scIdx, ch:st.choice, tag, head:r.headK, score}); logR();
+  hud.mesh.visible = false; lastDebrief = [r, rows, score]; drawDebrief(r, rows, score); menu.mesh.visible = true; placeMenu();
+  buzz(0, 1);
+}
+
+// ================= results log =================
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
+function logRow(l) {
+  const scn = SC[l.sc] ? L(SC[l.sc].t) : String(l.sc || '');
+  const ch = l.ch === 'evac' ? T('choiceEvac') : (EXT.find(e => e.id === l.ch) ? L(EXT.find(e => e.id === l.ch).name) : String(l.ch || ''));
+  const res = (S[lang][l.tag] || '') + (l.head && S[lang][l.head] ? ': ' + S[lang][l.head] : '');
+  return [l.who, scn, ch, res || String(l.res || ''), l.score];
+}
+function logR() {
+  try { localStorage.setItem('xrfet-log', JSON.stringify(log.slice(0, 300))); } catch (e) {}
+  $('#logB').innerHTML = log.map(l => '<tr>' + logRow(l).map((v, i) => `<td${i === 4 ? ' class="n"' : ''}>${esc(v)}</td>`).join('') + '</tr>').join('');
+  $('#logEmpty').style.display = log.length ? 'none' : '';
+}
+$('#clear').addEventListener('click', () => { log = []; logR(); });
+$('#copy').addEventListener('click', async () => {
+  const t = [[T('thP'), T('thS'), T('thD'), T('thR'), T('thPts')].join('\t'), ...log.map(l => logRow(l).join('\t'))].join('\n');
+  try { await navigator.clipboard.writeText(t); $('#copy').textContent = T('copied'); } catch (e) { $('#copy').textContent = T('copyFail'); }
+  setTimeout(() => $('#copy').textContent = T('copy'), 1600);
+});
+
+// ================= sessions =================
+async function startXR(kind) {
+  audioInit();
+  try {
+    const s = await navigator.xr.requestSession(kind === 'ar' ? 'immersive-ar' : 'immersive-vr', {requiredFeatures:['local-floor'], optionalFeatures:['bounded-floor', 'hand-tracking']});
+    room.visible = kind !== 'ar'; scene.background = kind === 'ar' ? null : BG;
+    await renderer.xr.setSession(s);
+    $('#start').classList.add('off'); needPlace = true; frameN = 0; start(scIdx);
+    if (A.ctx && A.ctx.state !== 'running') A.ctx.resume();
+    s.addEventListener('end', () => { room.visible = true; scene.background = BG; $('#start').classList.remove('off'); for (const c of ctrls) c.userData.src = null; if (A.hissG) A.hissG.gain.value = 0; });
+  } catch (e) { supportKey = 'startFail'; $('#support').textContent = T('startFail') + e.message; }
+}
+$('#bAR').addEventListener('click', () => startXR('ar'));
+$('#bVR').addEventListener('click', () => startXR('vr'));
+$('#bPrev').addEventListener('click', () => { audioInit(); previewOn = true; $('#start').classList.add('off'); $('#menuBtn').style.display = 'block'; $('#tip').style.display = 'block'; camera.position.set(0, 1.6, 0); camera.lookAt(0, 1.0, -3.5); fireG.position.set(0, 0, -3.5); start(scIdx); menu.mesh.position.set(0, 1.35, -1.3); menu.mesh.lookAt(0, 1.35, 0); });
+$('#menuBtn').addEventListener('click', () => { previewOn = false; $('#start').classList.remove('off'); $('#menuBtn').style.display = 'none'; $('#tip').style.display = 'none'; if (A.hissG) A.hissG.gain.value = 0; });
+(async () => {
+  if (!navigator.xr) { supportKey = 'noXR'; applyLang(); return; }
+  const [ar, vr] = await Promise.all([navigator.xr.isSessionSupported('immersive-ar').catch(() => false), navigator.xr.isSessionSupported('immersive-vr').catch(() => false)]);
+  $('#bAR').disabled = !ar; $('#bVR').disabled = !vr;
+  supportKey = ar ? 'supAR' : vr ? 'supVR' : 'supNone'; applyLang();
+})();
+
+// ================= loop =================
+newState(); buildObj(sc); drawBrief(); menu.mesh.position.set(0, 1.35, -1.3); menu.mesh.lookAt(0, 1.35, 0); applyLang();
+camera.lookAt(0, 1.0, -3.5);
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => { const dt = Math.min(0.05, clock.getDelta()); update(dt); renderer.render(scene, camera); });
+window.__xr = {res:() => lastDebrief && T(lastDebrief[0].headK), st:() => st, click, pull, setMouse:(x, y) => mouse.set(x, y), down:v => { mouseDown = v; }, audio:() => A.ctx && A.ctx.state};
+</script>
+</body>
+</html>
